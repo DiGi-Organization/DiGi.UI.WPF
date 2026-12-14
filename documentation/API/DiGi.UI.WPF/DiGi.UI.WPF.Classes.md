@@ -1354,6 +1354,8 @@ A detailed description of the background task\.
 
 Gets a value indicating whether the background task can currently be toggled \(started or stopped\)\.
 
+False while a requested stop is still draining: starting is blocked by the run and a second stop is a no-op, so the button stays disabled instead of inviting a click (DiGi-Organization/DiGi.UI.WPF#1).
+
 ```csharp
 public bool CanToggle { get; }
 ```
@@ -1488,6 +1490,8 @@ public System.Windows.Input.ICommand ToggleCommandAsync { get; }
 ## VisualBackgroundTask\<TBackgroundTask\>\.ToggleText Property
 
 Gets the text to be displayed on the toggle button, indicating whether the next action is to "Start" or "Stop"\.
+
+Reads "Stopping…" for as long as a requested stop is draining (DiGi-Organization/DiGi.UI.WPF#1).
 
 ```csharp
 public string ToggleText { get; }

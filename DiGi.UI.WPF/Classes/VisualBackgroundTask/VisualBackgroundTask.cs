@@ -1,4 +1,5 @@
 ﻿using DiGi.Core;
+using DiGi.Core.Classes;
 using DiGi.Core.Interfaces;
 using DiGi.UI.WPF.Interfaces;
 using System.ComponentModel;
@@ -50,6 +51,13 @@ namespace DiGi.UI.WPF.Classes
 
             backgroundTask.Starting += (s, e) => RefreshAll();
             backgroundTask.Stopping += (s, e) => RefreshAll();
+
+            // A stop requested anywhere - not only through ToggleCommandAsync - repaints the row at once, so the
+            // "Stopping…" state shows for the whole drain (DiGi-Organization/DiGi.UI.WPF#1).
+            if (backgroundTask is CancelableBackgroundTask cancelableBackgroundTask_Temp)
+            {
+                cancelableBackgroundTask_Temp.Cancelling += (s, e) => RefreshAll();
+            }
         }
 
         /// <summary>
@@ -59,11 +67,17 @@ namespace DiGi.UI.WPF.Classes
 
         /// <summary>
         /// Gets a value indicating whether the background task can currently be toggled (started or stopped).
+        /// <para>False while a requested stop is still draining: starting is blocked by the run and a second stop is a no-op, so the button stays disabled instead of inviting a click (DiGi-Organization/DiGi.UI.WPF#1).</para>
         /// </summary>
         public bool CanToggle
         {
             get
             {
+                if (backgroundTask is ICancelableBackgroundTask cancelableBackgroundTask_Temp && cancelableBackgroundTask_Temp.IsCancelling)
+                {
+                    return false;
+                }
+
                 // If the task is not running, we can always start it.
                 if (!backgroundTask.IsRunning)
                 {
@@ -223,11 +237,17 @@ namespace DiGi.UI.WPF.Classes
 
         /// <summary>
         /// Gets the text to be displayed on the toggle button, indicating whether the next action is to "Start" or "Stop".
+        /// <para>Reads "Stopping…" for as long as a requested stop is draining (DiGi-Organization/DiGi.UI.WPF#1).</para>
         /// </summary>
         public string ToggleText
         {
             get
             {
+                if (backgroundTask is ICancelableBackgroundTask cancelableBackgroundTask_Temp && cancelableBackgroundTask_Temp.IsCancelling)
+                {
+                    return "Stopping…";
+                }
+
                 return backgroundTask.IsRunning ? "Stop" : "Start";
             }
         }
@@ -249,15 +269,18 @@ namespace DiGi.UI.WPF.Classes
                 OnPropertyChanged(nameof(IsRunning));
             });
 
-            // Sprawdzamy, czy jesteśmy w wątku UI (Windows 11 / WPF Threading Model)
-            if (System.Windows.Application.Current.Dispatcher.CheckAccess())
+            // A test host runs no WPF application, so there is no dispatcher to marshal to: the refresh runs inline
+            // and its PropertyChanged handlers fire on the calling thread, which is what a fact asserts on
+            // (DiGi-Organization/DiGi.UI.WPF#1). An application keeps the original marshalling.
+            System.Windows.Application? application = System.Windows.Application.Current;
+            if (application is null || application.Dispatcher.CheckAccess())
             {
                 action.Invoke();
             }
             else
             {
                 // Jeśli nie, przesyłamy wykonanie do wątku UI
-                System.Windows.Application.Current.Dispatcher.BeginInvoke(action);
+                application.Dispatcher.BeginInvoke(action);
             }
         }
 
